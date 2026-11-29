@@ -49,6 +49,16 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Prepare AI model
+        working-directory: app-src
+        run: |
+          if bash ci/prepare_model.sh; then
+            echo "AI_NOTE=AI ঝকঝকে করার মডেল যুক্ত আছে।" >> "$GITHUB_ENV"
+          else
+            echo "::warning::AI model could not be prepared. Building without AI enhancement."
+            echo "AI_NOTE=সতর্কতা: এই বিল্ডে AI মডেল যুক্ত হয়নি।" >> "$GITHUB_ENV"
+          fi
+
       - name: Build APK
         working-directory: app-src
         run: gradle --no-daemon assembleRelease
@@ -69,17 +79,17 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/key.pk8"
 
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" out/Vocab_Prompt.apk \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Vocab Prompt (build ${{ github.run_number }})" \
+            --notes "Vocab_Prompt.apk নামিয়ে ইন্সটল করুন। $AI_NOTE" --latest
+
       - uses: actions/upload-artifact@v6
         with:
           name: Vocab-Prompt-APK
           path: out/Vocab_Prompt.apk
           if-no-files-found: error
-
-      - name: Publish download page
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-${{ github.run_number }}" out/Vocab_Prompt.apk \
-            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
-            --title "Vocab Prompt (build ${{ github.run_number }})" \
-            --notes "Signed APK. Download Vocab_Prompt.apk and install." --latest
