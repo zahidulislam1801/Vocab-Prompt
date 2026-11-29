@@ -1,22 +1,85 @@
 name: Build APK
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      EXPECTED_CERT: c9eb739dbfce7c29ff24bd2b9f860a172665865edc47eceeeda5741f4c9d8e7a
     steps:
-      - uses: actions/checkout@v4
-      - run: unzip -q -o Iqra_Vocab_app_project.zip -d app-src
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+
+      - name: Check signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::SIGNING_KEY secret not found. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' > "$RUNNER_TEMP/key.pem"
+          if ! openssl pkcs8 -topk8 -nocrypt -in "$RUNNER_TEMP/key.pem" -outform DER -out "$RUNNER_TEMP/key.pk8" 2>/dev/null ||
+             ! openssl x509 -in "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2>/dev/null; then
+            echo "::error::SIGNING_KEY is incomplete. Copy the WHOLE key text file, every line."
+            exit 1
+          fi
+          GOT=$(openssl x509 -in "$RUNNER_TEMP/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')
+          if [ "$GOT" != "$EXPECTED_CERT" ]; then
+            echo "::error::SIGNING_KEY is a different key. Use the Vocab Prompt key."
+            exit 1
+          fi
+
+      - name: Unpack project
+        run: unzip -q -o Iqra_Vocab_app_project.zip -d app-src
+
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.7'
+
       - name: Build APK
         working-directory: app-src
         run: gradle --no-daemon assembleRelease
-      - uses: actions/upload-artifact@v4
+
+      - name: Sign APK
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          UNSIGNED=$(ls app-src/app/build/outputs/apk/release/*.apk | head -1)
+          mkdir -p out
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --key "$RUNNER_TEMP/key.pk8" --cert "$RUNNER_TEMP/cert.pem" \
+            --out out/Vocab_Prompt.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --print-certs out/Vocab_Prompt.apk | tee "$RUNNER_TEMP/verify.txt"
+          grep -q "$EXPECTED_CERT" "$RUNNER_TEMP/verify.txt"
+          rm -f out/*.idsig
+
+      - name: Remove key files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/key.pk8"
+
+      - uses: actions/upload-artifact@v6
         with:
-          name: IqraVocab-unsigned
-          path: app-src/app/build/outputs/apk/release/*.apk
+          name: Vocab-Prompt-APK
+          path: out/Vocab_Prompt.apk
+          if-no-files-found: error
+
+      - name: Publish download page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" out/Vocab_Prompt.apk \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Vocab Prompt (build ${{ github.run_number }})" \
+            --notes "Signed APK. Download Vocab_Prompt.apk and install." --latest
