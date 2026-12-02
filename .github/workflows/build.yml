@@ -49,31 +49,40 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Prepare AI model
+      - name: Build light APK
+        working-directory: app-src
+        run: gradle --no-daemon assembleLiteRelease
+
+      # AI মডেল বানানো ব্যর্থ হলেও হালকা APK ঠিকই প্রকাশ হবে
+      - name: Build AI APK (optional)
+        id: ai
+        continue-on-error: true
         working-directory: app-src
         run: |
-          if bash ci/prepare_model.sh; then
-            echo "AI_NOTE=AI ঝকঝকে করার মডেল যুক্ত আছে।" >> "$GITHUB_ENV"
-          else
-            echo "::warning::AI model could not be prepared. Building without AI enhancement."
-            echo "AI_NOTE=সতর্কতা: এই বিল্ডে AI মডেল যুক্ত হয়নি।" >> "$GITHUB_ENV"
-          fi
-
-      - name: Build APK
-        working-directory: app-src
-        run: gradle --no-daemon assembleRelease
+          bash ci/prepare_model.sh
+          gradle --no-daemon assembleAiRelease
 
       - name: Sign APK
         run: |
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          UNSIGNED=$(ls app-src/app/build/outputs/apk/release/*.apk | head -1)
           mkdir -p out
-          "$BT/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
-          "$BT/apksigner" sign --key "$RUNNER_TEMP/key.pk8" --cert "$RUNNER_TEMP/cert.pem" \
-            --out out/Vocab_Prompt.apk "$RUNNER_TEMP/aligned.apk"
-          "$BT/apksigner" verify --print-certs out/Vocab_Prompt.apk | tee "$RUNNER_TEMP/verify.txt"
-          grep -q "$EXPECTED_CERT" "$RUNNER_TEMP/verify.txt"
+          sign() {   # $1 = flavor, $2 = abi, $3 = output name
+            UNSIGNED=$(ls app-src/app/build/outputs/apk/$1/release/*"$2"*.apk | head -1)
+            "$BT/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" sign --key "$RUNNER_TEMP/key.pk8" --cert "$RUNNER_TEMP/cert.pem" \
+              --out "out/$3" "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" verify --print-certs "out/$3" | tee "$RUNNER_TEMP/verify.txt"
+            grep -q "$EXPECTED_CERT" "$RUNNER_TEMP/verify.txt"
+          }
+          sign lite arm64-v8a Vocab_Prompt.apk
+          sign lite armeabi-v7a Vocab_Prompt_old_phone.apk
+          if ls app-src/app/build/outputs/apk/ai/release/*arm64-v8a*.apk >/dev/null 2>&1; then
+            sign ai arm64-v8a Vocab_Prompt_AI.apk
+          else
+            echo "::warning::AI APK তৈরি হয়নি; শুধু হালকা APK প্রকাশ হবে।"
+          fi
           rm -f out/*.idsig
+          ls -l out
 
       - name: Remove key files
         if: always()
@@ -83,13 +92,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" out/Vocab_Prompt.apk \
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" out/*.apk \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "Vocab Prompt (build ${{ github.run_number }})" \
-            --notes "Vocab_Prompt.apk নামিয়ে ইন্সটল করুন। $AI_NOTE" --latest
+            --notes "Vocab_Prompt.apk (হালকা) নামিয়ে ইন্সটল করুন। AI ঝকঝকে চাইলে Vocab_Prompt_AI.apk। ইন্সটল না হলে (খুব পুরোনো ফোন) Vocab_Prompt_old_phone.apk।" --latest
 
+      - name: Direct download link
+        run: |
+          LINK="https://github.com/${{ github.repository }}/releases/latest/download/Vocab_Prompt.apk"
+          echo "::notice title=Vocab Prompt APK::$LINK"
+          {
+            echo "## [⬇️ Vocab_Prompt.apk ডাউনলোড করুন]($LINK)"
+            echo "$LINK"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # শুধু Releases-এ তোলা ব্যর্থ হলে বিকল্প হিসেবে
       - uses: actions/upload-artifact@v6
+        if: failure()
         with:
           name: Vocab-Prompt-APK
-          path: out/Vocab_Prompt.apk
-          if-no-files-found: error
+          path: out/*.apk
+          if-no-files-found: ignore
