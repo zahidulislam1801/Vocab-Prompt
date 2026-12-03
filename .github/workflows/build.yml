@@ -8,9 +8,15 @@ on:
 permissions:
   contents: write
 
+# একই সময়ে দুটি বিল্ড চললে পুরোনোটি বন্ধ হবে, সময় ও জায়গা বাঁচবে
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       EXPECTED_CERT: c9eb739dbfce7c29ff24bd2b9f860a172665865edc47eceeeda5741f4c9d8e7a
     steps:
@@ -49,18 +55,33 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # ডেমন চালু রাখা হয়েছে: দ্বিতীয় বিল্ড আগের গরম ডেমনেই চলে, দ্রুত হয়
       - name: Build light APK
         working-directory: app-src
-        run: gradle --no-daemon assembleLiteRelease
+        run: gradle assembleLiteRelease
 
-      # AI মডেল বানানো ব্যর্থ হলেও হালকা APK ঠিকই প্রকাশ হবে
+      # তৈরি মডেল জমিয়ে রাখা হয়: পরের বিল্ডে আর নামানো/বানানো লাগে না
+      - name: Restore AI model cache
+        id: model
+        uses: actions/cache@v4
+        with:
+          path: app-src/app/src/ai/assets/sr.onnx
+          key: sr-onnx-realesr-general-x4v3-v2
+
+      # মডেল না থাকলে তবেই পাইথন বসে (৩.১২: torch ও onnx-এর জন্য স্থির)
+      - uses: actions/setup-python@v5
+        if: steps.model.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+
+      # AI ধাপ ব্যর্থ হলেও হালকা APK ঠিকই প্রকাশ হবে
       - name: Build AI APK (optional)
         id: ai
         continue-on-error: true
         working-directory: app-src
         run: |
-          bash ci/prepare_model.sh
-          gradle --no-daemon assembleAiRelease
+          if [ ! -s app/src/ai/assets/sr.onnx ]; then bash ci/prepare_model.sh; fi
+          gradle assembleAiRelease
 
       - name: Sign APK
         run: |
@@ -83,6 +104,10 @@ jobs:
           fi
           rm -f out/*.idsig
           ls -l out
+          {
+            echo "### তৈরি APK"
+            for f in out/*.apk; do echo "- $(basename "$f"): $(du -h "$f" | cut -f1)"; done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove key files
         if: always()
