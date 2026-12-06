@@ -1,0 +1,108 @@
+name: Mirror images
+
+# Drive-এর ছবি থেকে ঝাপসা/থাম্বনেইল/মাঝারি ছবি বানায় ও পূর্ণ ছবির কপি GitHub রেপোতে রাখে।
+# Drive বা আপনার আসল ছবি কখনো বদলায় না, কিছু মোছাও হয় না। শুধু নতুন কপি যোগ হয়।
+on:
+  schedule:
+    - cron: '17 */6 * * *'     # স্বয়ংক্রিয়: প্রতি ৬ ঘণ্টায় একবার (নতুন ছবি থাকলে মিরর করে)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan = শুধু হিসাব (কিছু বদলাবে না) / run = সত্যিকারের কাজ'
+        type: choice
+        default: plan
+        options: [plan, run]
+      folder:
+        description: 'ফোল্ডারের নাম (যেমন Word Smart 1) অথবা all'
+        default: all
+      limit:
+        description: 'এই রানে সর্বোচ্চ কয়টি ছবি (শুরুতে ৫, পরে ১৫০)'
+        default: '5'
+      redo:
+        description: 'ঐচ্ছিক: নির্দিষ্ট শব্দের ছবি জোর করে আবার বানান (কমা দিয়ে, যেমন: accolade, acumen)। শিটে লিংক বদলালে এটা লাগে না'
+        default: ''
+
+permissions:
+  contents: read
+
+# একসাথে দুটি রান চললে একটার পর একটা হবে, কোনোটি বাতিল হবে না
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch links from Google Sheet (only if LINKS_URL secret is set)
+        env:
+          LINKS_URL: ${{ secrets.LINKS_URL }}
+        run: |
+          if [ -n "$LINKS_URL" ]; then
+            curl -sSL --fail --retry 3 -o links_new.csv "$LINKS_URL" || { echo "::error::শিট থেকে লিংক আনা যায়নি। শিট 'Anyone with the link: Viewer' বা 'Publish to web' আছে কি দেখুন।"; exit 1; }
+            head -c 300 links_new.csv | head -n 1 | grep -qi "folder" || { echo "::error::শিটের প্রথম সারিতে Folder, No., Word, Link শিরোনাম পাওয়া যায়নি (লগইন পেজ আসতে পারে)।"; exit 1; }
+            mv links_new.csv links.tsv
+            echo "লিংক শিট থেকে এসেছে: $(wc -l < links.tsv) সারি"
+          else
+            echo "LINKS_URL নেই: রেপোর links.tsv ব্যবহার হবে"
+          fi
+
+      - name: Prepare
+        run: |
+          pip install --quiet pillow numpy opencv-python-headless
+          unzip -q -o Iqra_media_tools.zip -d media-tools
+          test -f links.tsv || { echo "::error::links.tsv পাওয়া যায়নি। অ্যাপ থেকে লিংক কপি করে links.tsv নামে রেপোতে রাখুন।"; exit 1; }
+          test -f mirror_config.json || { echo "::error::mirror_config.json পাওয়া যায়নি।"; exit 1; }
+
+      - name: Check token (run mode only)
+        if: (inputs.mode || 'run') == 'run'
+        env:
+          MEDIA_TOKEN: ${{ secrets.MEDIA_TOKEN }}
+        run: |
+          if [ -z "$MEDIA_TOKEN" ]; then
+            echo "::error::MEDIA_TOKEN secret নেই। Settings > Secrets and variables > Actions-এ বসান।"
+            exit 1
+          fi
+
+      - name: Mirror (${{ inputs.mode || 'run' }})
+        env:
+          MEDIA_TOKEN: ${{ secrets.MEDIA_TOKEN }}
+          REDO: ${{ inputs.redo }}
+        run: |
+          set -o pipefail
+          python media-tools/tools/mirror.py "${{ inputs.mode || 'run' }}" --links links.tsv --config mirror_config.json \
+            --folder "${{ inputs.folder || 'all' }}" --limit "${{ inputs.limit || '150' }}" --redo "$REDO" 2>&1 | tee mirror_log.txt
+          { echo '### মিরর রিপোর্ট'; echo '```'; tail -n 40 mirror_log.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish compact pack (Release)
+        if: (inputs.mode || 'run') == 'run'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.MEDIA_TOKEN }}
+        run: |
+          P=mirror_work/pack_out/iqra-thumbs.pack
+          if [ -f "$P" ]; then
+            REPO=$(python -c "import json;c=json.load(open('mirror_config.json'));print(c['github_user']+'/'+c['site_repo'])")
+            gh release view pack --repo "$REPO" >/dev/null 2>&1 || gh release create pack --repo "$REPO" --title "thumbs pack" --notes "ছোট ছবির কমপ্যাক্ট ফাইল (স্বয়ংক্রিয়)"
+            gh release upload pack "$P" --repo "$REPO" --clobber
+            echo "প্যাক Release-এ রাখা হয়েছে: https://github.com/$REPO/releases/tag/pack" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "নতুন প্যাক নেই"
+          fi
+
+      - name: Upload failure list
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mirror-log
+          path: |
+            mirror_log.txt
+            mirror_work/failed.json
+          if-no-files-found: ignore
