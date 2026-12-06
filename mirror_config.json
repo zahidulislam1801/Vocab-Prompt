@@ -10,7 +10,7 @@
   ],
   "shard_mb": 850,
   "assume_full_kb": 400,
-  "cloudflare_base": "",
+  "cloudflare_base": "iqra-media.pages.dev",
   "thumb_px": 250,
   "medium_px": 800,
   "blur_target_bytes": 3072,
