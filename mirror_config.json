@@ -1,0 +1,33 @@
+{
+  "github_user": "zahidulislam1801",
+  "site_repo": "iqra-media",
+  "img_repos": [
+    "iqra-img-1",
+    "iqra-img-2",
+    "iqra-img-3",
+    "iqra-img-4",
+    "iqra-img-5"
+  ],
+  "shard_mb": 850,
+  "assume_full_kb": 400,
+  "cloudflare_base": "",
+  "thumb_px": 250,
+  "medium_px": 800,
+  "blur_target_bytes": 3072,
+  "thumb_target_bytes": 8192,
+  "medium_max_ratio": 0.5,
+  "assume_medium_kb": 90,
+  "medium_quality": 82,
+  "enhance": "light",
+  "noise_threshold": 1.2,
+  "denoise_max": 5,
+  "sharpen_percent": 35,
+  "min_psnr": 32,
+  "full_max_kb": 450,
+  "thumb_quality": 75,
+  "desktop_thumb_px": 400,
+  "desktop_thumb_quality": 90,
+  "soft_threshold": 520,
+  "soft_sharpen_percent": 55,
+  "drive_pack_id": ""
+}
