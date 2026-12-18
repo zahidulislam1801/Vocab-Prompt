@@ -29,5 +29,17 @@
   "desktop_thumb_quality": 90,
   "soft_threshold": 520,
   "soft_sharpen_percent": 55,
-  "drive_pack_id": "1hsuud1_jJUS8ZGu960FLx3QcUyn78giX"
+  "drive_pack_id": "1hsuud1_jJUS8ZGu960FLx3QcUyn78giX",
+  "alt_repos": [
+    "iqra-img-3",
+    "iqra-img-4",
+    "iqra-img-5"
+  ],
+  "alt_enhance": "gentle",
+  "alt_sharpen_percent": 18,
+  "alt_thumb_px": 480,
+  "alt_thumb_quality": 75,
+  "alt_medium_px": 1000,
+  "alt_full_max_kb": 500,
+  "alt_assume_kb": 420
 }
