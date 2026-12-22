@@ -6,7 +6,8 @@
     "iqra-img-2",
     "iqra-img-3",
     "iqra-img-4",
-    "iqra-img-5"
+    "iqra-img-5",
+    "iqra-img-6"
   ],
   "shard_mb": 850,
   "assume_full_kb": 400,
@@ -33,7 +34,8 @@
   "alt_repos": [
     "iqra-img-3",
     "iqra-img-4",
-    "iqra-img-5"
+    "iqra-img-5",
+    "iqra-img-6"
   ],
   "alt_enhance": "gentle",
   "alt_sharpen_percent": 18,
@@ -41,5 +43,5 @@
   "alt_thumb_quality": 75,
   "alt_medium_px": 1000,
   "alt_full_max_kb": 500,
-  "alt_assume_kb": 420
+  "alt_assume_kb": 300
 }
