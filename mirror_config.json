@@ -7,7 +7,9 @@
     "iqra-img-3",
     "iqra-img-4",
     "iqra-img-5",
-    "iqra-img-6"
+    "iqra-img-6",
+    "iqra-img-7",
+    "iqra-img-8"
   ],
   "shard_mb": 850,
   "assume_full_kb": 400,
@@ -35,7 +37,9 @@
     "iqra-img-3",
     "iqra-img-4",
     "iqra-img-5",
-    "iqra-img-6"
+    "iqra-img-6",
+    "iqra-img-7",
+    "iqra-img-8"
   ],
   "alt_enhance": "gentle",
   "alt_sharpen_percent": 18,
